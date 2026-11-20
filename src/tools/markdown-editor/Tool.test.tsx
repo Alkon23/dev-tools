@@ -10,6 +10,131 @@ beforeEach(() => {
 });
 
 describe('MarkdownEditorTool', () => {
+  it('inserts a tab at the cursor without changing focus or formatting tables', async () => {
+    const user = userEvent.setup();
+    render(<MarkdownEditorTool />);
+    const editor = screen.getByRole('textbox', { name: 'Markdown source' }) as HTMLTextAreaElement;
+    const source = '| A | B |\n| --- | --- |\n| x | longer |';
+    fireEvent.change(editor, { target: { value: source } });
+    editor.focus();
+    const caret = source.indexOf('longer') + 3;
+    editor.setSelectionRange(caret, caret);
+    editor.scrollTop = 40;
+    editor.scrollLeft = 20;
+    await user.keyboard('{Tab}');
+    expect(editor).toHaveFocus();
+    expect(editor.value).toBe(`${source.slice(0, caret)}\t${source.slice(caret)}`);
+    expect(editor.selectionStart).toBe(caret + 1);
+    expect(editor.selectionEnd).toBe(caret + 1);
+    expect(editor.scrollTop).toBe(40);
+    expect(editor.scrollLeft).toBe(20);
+  });
+
+  it('replaces selected text with a tab and supports an empty editor', async () => {
+    const user = userEvent.setup();
+    render(<MarkdownEditorTool />);
+    const editor = screen.getByRole('textbox', { name: 'Markdown source' }) as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: 'before selected after' } });
+    editor.focus();
+    editor.setSelectionRange(7, 15, 'backward');
+    await user.keyboard('{Tab}');
+    expect(editor).toHaveValue('before \t after');
+    expect(editor.selectionStart).toBe(8);
+    expect(editor.selectionEnd).toBe(8);
+    fireEvent.change(editor, { target: { value: '' } });
+    await user.keyboard('{Tab}');
+    expect(editor).toHaveValue('\t');
+    expect(editor.selectionStart).toBe(1);
+    editor.setSelectionRange(0, 1);
+    await user.keyboard('{Tab}');
+    expect(editor).toHaveValue('\t');
+    expect(editor.selectionStart).toBe(1);
+    expect(editor.selectionEnd).toBe(1);
+  });
+
+  it('leaves modified Tab shortcuts and composition events alone', () => {
+    render(<MarkdownEditorTool />);
+    const editor = screen.getByRole('textbox', { name: 'Markdown source' }) as HTMLTextAreaElement;
+    const source = editor.value;
+    for (const modifiers of [{ ctrlKey: true }, { altKey: true }, { metaKey: true }, { isComposing: true }]) {
+      expect(fireEvent.keyDown(editor, { key: 'Tab', ...modifiers })).toBe(true);
+      expect(editor).toHaveValue(source);
+    }
+  });
+
+  it('allows leaving the editor with Shift+Tab without inserting a tab', async () => {
+    const user = userEvent.setup();
+    render(<MarkdownEditorTool />);
+    const editor = screen.getByRole('textbox', { name: 'Markdown source' }) as HTMLTextAreaElement;
+    editor.focus();
+    const source = editor.value;
+    await user.tab({ shift: true });
+    expect(editor).not.toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Copy' })).toHaveFocus();
+    expect(editor).toHaveValue(source);
+    expect(editor).toHaveAccessibleDescription('Tab inserts a tab character. Shift+Tab moves focus out of the editor.');
+  });
+
+  it('shows frontmatter in a collapsed, live-updating panel, separate from Markdown', async () => {
+    const user = userEvent.setup();
+    render(<MarkdownEditorTool />);
+    const editor = screen.getByRole('textbox', { name: 'Markdown source' });
+    const preview = screen.getByRole('region', { name: 'Markdown preview' });
+    expect(screen.queryByText('Frontmatter', { exact: true })).not.toBeInTheDocument();
+    fireEvent.change(editor, { target: { value: '---\ntitle: Notes\nhtml: <script>alert(1)</script>\n---\n# Body\n\n---\n' } });
+    const panel = screen.getByText('Frontmatter', { exact: true }).closest('details')!;
+    expect(panel).not.toHaveAttribute('open');
+    expect(within(preview).getByRole('heading', { name: 'Body' })).toBeInTheDocument();
+    expect(preview).not.toHaveTextContent('title: Notes');
+    expect(preview.querySelector('hr')).toBeInTheDocument();
+    await user.click(screen.getByText('Frontmatter', { exact: true }));
+    expect(panel).toHaveAttribute('open');
+    expect(panel).toHaveTextContent('title: Notes');
+    expect(panel.querySelector('script')).not.toBeInTheDocument();
+    fireEvent.change(editor, { target: { value: '---\ntitle: Updated\n---\n# Body' } });
+    expect(panel).toHaveTextContent('title: Updated');
+    expect(panel).toHaveAttribute('open');
+    await user.click(screen.getByRole('button', { name: 'Viewer only' }));
+    expect(screen.getByText('Frontmatter', { exact: true })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Live preview' }));
+    await user.click(screen.getByRole('button', { name: 'Clear Markdown' }));
+    expect(screen.queryByText('Frontmatter', { exact: true })).not.toBeInTheDocument();
+  });
+
+  it('keeps incomplete frontmatter visible as Markdown and supports metadata-only documents', () => {
+    render(<MarkdownEditorTool />);
+    const editor = screen.getByRole('textbox', { name: 'Markdown source' });
+    const preview = screen.getByRole('region', { name: 'Markdown preview' });
+    fireEvent.change(editor, { target: { value: '---\ntitle: Incomplete' } });
+    expect(screen.queryByText('Frontmatter', { exact: true })).not.toBeInTheDocument();
+    expect(preview).toHaveTextContent('title: Incomplete');
+    fireEvent.change(editor, { target: { value: '---\ntitle: [\n---' } });
+    expect(screen.getByLabelText('Frontmatter YAML')).toHaveTextContent('title: [');
+    expect(preview).toHaveTextContent('Your preview will appear here.');
+  });
+
+  it('preserves frontmatter when importing, copying, and downloading', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText');
+    render(<MarkdownEditorTool />);
+    const source = '---\ntitle: Imported\ntags: [draft]\n---\n# Body';
+    const file = new File([source], 'metadata.md', { type: 'text/markdown' });
+    file.text = vi.fn().mockResolvedValue(source);
+    fireEvent.change(screen.getByLabelText('Import Markdown file'), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Markdown source' })).toHaveValue(source));
+    expect(screen.getByText('Frontmatter', { exact: true })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(writeText).toHaveBeenCalledWith(source);
+    const blob = vi.mocked(URL.createObjectURL).mock.lastCall?.[0] as Blob;
+    const content = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.readAsText(blob);
+    });
+    expect(content).toBe(source);
+    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'metadata.md');
+  });
+
   it('switches between split, editor-only, and viewer-only modes', async () => {
     const user = userEvent.setup();
     render(<MarkdownEditorTool />);

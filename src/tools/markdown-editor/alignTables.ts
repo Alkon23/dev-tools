@@ -1,3 +1,5 @@
+import { extractFrontmatter } from './frontmatter';
+
 interface Cell {
   value: string;
   start: number;
@@ -111,8 +113,10 @@ export function alignMarkdownTables(source: string) {
   const original = source.split(newline);
   const formatted = original.map((line) => ({ text: line, mapColumn: (column: number) => column }));
   let fence: { marker: string; length: number } | null = null;
+  const frontmatter = extractFrontmatter(source);
+  const firstBodyLine = frontmatter ? source.slice(0, frontmatter.bodyStart).split(newline).length - 1 : 0;
 
-  for (let index = 0; index < original.length; index++) {
+  for (let index = firstBodyLine; index < original.length; index++) {
     const marker = original[index].match(/^ {0,3}(`{3,}|~{3,})/);
     if (marker) {
       const sequence = marker[1];

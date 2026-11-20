@@ -2,6 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { alignMarkdownTables } from './alignTables';
 
 describe('alignMarkdownTables', () => {
+  it.each(['\n', '\r\n'])('preserves frontmatter and cursor offsets while aligning body tables (%j)', (newline) => {
+    const metadata = ['---', 'example: |', '  | A | B |', '  | --- | --- |', '  | x | longer |', '---', ''].join(newline);
+    const input = `${metadata}| A | B |${newline}| --- | --- |${newline}| x | longer |`;
+    const result = alignMarkdownTables(input);
+    expect(result.text.startsWith(metadata)).toBe(true);
+    expect(result.text.slice(metadata.length)).toBe(['| A   | B      |', '| --- | ------ |', '| x   | longer |'].join(newline));
+    const metadataOffset = input.indexOf('longer') + 3;
+    expect(result.mapOffset(metadataOffset)).toBe(metadataOffset);
+    const bodyOffset = input.lastIndexOf('longer') + 3;
+    expect(result.mapOffset(bodyOffset)).toBe(result.text.lastIndexOf('longer') + 3);
+  });
+
   it('sizes columns from the longest cells and preserves GFM alignment markers', () => {
     const input = '| Key | Count | Note |\n| :--- | ---: | :---: |\n| a | 100 | yes |\n| longer label | 2 | no |';
     const result = alignMarkdownTables(input);

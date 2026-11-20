@@ -3,6 +3,8 @@ import { Check, Clipboard, Download, Eraser, Upload } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { alignMarkdownTables } from './alignTables';
+import { extractFrontmatter } from './frontmatter';
+import { insertTextareaTab } from '../../components/insertTextareaTab';
 import './markdown.css';
 
 const EXAMPLE = '# Hello, Markdown!\n\nWrite **bold text**, add a [link](https://example.com), or make a list:\n\n- [x] Write Markdown\n- [ ] Preview the result\n';
@@ -19,6 +21,8 @@ export default function MarkdownEditorTool() {
   const [fileName, setFileName] = useState('untitled');
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const frontmatter = useMemo(() => extractFrontmatter(source), [source]);
+  const previewSource = frontmatter?.body ?? source;
   const importSequence = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -126,12 +130,15 @@ export default function MarkdownEditorTool() {
             </div>
           </div>
           <label className="sr-only" htmlFor="markdown-source">Markdown source</label>
+          <p className="sr-only" id="markdown-keyboard-help">Tab inserts a tab character. Shift+Tab moves focus out of the editor.</p>
           <textarea
+            aria-describedby="markdown-keyboard-help"
             autoCapitalize="off"
             className="min-h-[max(480px,calc(100dvh-360px))] flex-1 font-mono text-[13px] leading-[1.65] max-[760px]:min-h-[340px]"
             id="markdown-source"
             onBlur={formatTablesOnBlur}
             onChange={(event) => { ++importSequence.current; setSource(event.target.value); setError(null); }}
+            onKeyDown={(event) => insertTextareaTab(event, (text) => { ++importSequence.current; setSource(text); setError(null); })}
             placeholder="Write Markdown here..."
             ref={editor}
             spellCheck={false}
@@ -141,8 +148,12 @@ export default function MarkdownEditorTool() {
 
         {viewMode !== 'editor' && <div className="tool-card flex min-w-0 flex-col p-[clamp(18px,2.5vw,30px)]">
           <div className="mb-4"><span className="section-index">LIVE PREVIEW</span><h2 className="mt-1 mb-0 text-[18px] font-semibold">Rendered Markdown</h2></div>
+          {frontmatter && <details className="mb-4 min-w-0 rounded-[7px] border border-line px-4 py-3">
+            <summary className="cursor-pointer text-sm font-semibold marker:text-accent-dark">Frontmatter</summary>
+            <pre aria-label="Frontmatter YAML" className="mt-3 max-h-80 overflow-auto border-t border-line pt-3 font-mono text-xs leading-5"><code>{frontmatter.value || '(empty)'}</code></pre>
+          </details>}
           <div aria-label="Markdown preview" className="markdown-preview min-h-[max(480px,calc(100dvh-360px))] min-w-0 flex-1 overflow-x-auto rounded-[7px] border border-[#d8dfdc] bg-[#f8faf9] px-5 py-4 max-[760px]:min-h-[340px]" role="region">
-            {source ? <Markdown remarkPlugins={MARKDOWN_PLUGINS}>{source}</Markdown> : <p className="text-muted">Your preview will appear here.</p>}
+            {previewSource ? <Markdown remarkPlugins={MARKDOWN_PLUGINS}>{previewSource}</Markdown> : <p className="text-muted">Your preview will appear here.</p>}
           </div>
         </div>}
       </div>
@@ -155,6 +166,7 @@ export default function MarkdownEditorTool() {
           <div><strong>Lists and tasks</strong><code className="block whitespace-pre-wrap font-mono text-muted">- List item{'\n'}1. Numbered item{'\n'}- [x] Done</code></div>
           <div><strong>Quotes and code</strong><code className="block whitespace-pre-wrap font-mono text-muted">&gt; Quote{'\n'}`inline code`{'\n'}```js{'\n'}console.log(1){'\n'}```</code></div>
           <div><strong>Tables</strong><code className="block whitespace-pre-wrap font-mono text-muted">| Name | Value |{'\n'}| --- | ---: |{'\n'}| A | 1 |</code></div>
+          <div><strong>YAML frontmatter</strong><code className="block whitespace-pre-wrap font-mono text-muted">{'---\ntitle: My document\ntags: [notes, draft]\n---'}</code><span className="text-muted">Place at the start of the document.</span></div>
         </div>
       </details>
     </section>

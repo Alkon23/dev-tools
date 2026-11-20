@@ -203,6 +203,15 @@ describe('App', () => {
     expect(within(screen.getByRole('navigation', { name: 'Developer tools' })).getByRole('link', { name: 'Markdown editor' })).toHaveAttribute('aria-current', 'page');
   });
 
+  it('loads the web sandbox directly under Web and marks its sidebar link active', async () => {
+    render(<MemoryRouter basename="/dev-tools/" initialEntries={['/dev-tools/web-sandbox']}><App /></MemoryRouter>);
+
+    expect(screen.getByRole('heading', { name: 'Web sandbox' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Web sandbox' }, { timeout: 5000 })).toBeInTheDocument();
+    expect(within(screen.getByRole('navigation', { name: 'Developer tools' })).getByRole('link', { name: 'Web sandbox' })).toHaveAttribute('aria-current', 'page');
+    expect(toolsByCategory.get('Web')?.some((tool) => tool.id === 'web-sandbox')).toBe(true);
+  });
+
   it('loads the regex tester directly from its generated route', async () => {
     render(<MemoryRouter initialEntries={['/regex-tester']}><App /></MemoryRouter>);
 
