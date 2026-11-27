@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { Dashboard } from './Dashboard';
 
@@ -42,6 +42,41 @@ describe('Dashboard search', () => {
     expect(search).toHaveFocus();
     expect(screen.getByRole('navigation', { name: 'Jump to category' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Rule of three/ })).toBeInTheDocument();
+  });
+
+  it('opens the first visible tool on Enter only when the search has matches', async () => {
+    const user = userEvent.setup();
+
+    function ToolRoute() {
+      return <h1>{useLocation().pathname}</h1>;
+    }
+
+    render(
+      <MemoryRouter basename="/dev-tools" initialEntries={['/dev-tools/']}>
+        <Routes>
+          <Route index element={<Dashboard />} />
+          <Route path=":toolId" element={<ToolRoute />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const search = screen.getByRole('searchbox', { name: 'Search tools' });
+
+    await user.click(search);
+    await user.keyboard('{Enter}');
+    expect(search).toHaveFocus();
+
+    await user.type(search, 'not-a-tool{Enter}');
+    expect(screen.getByRole('status')).toHaveTextContent('No tools found.');
+
+    await user.clear(search);
+    await user.type(search, 'QR code');
+    const results = screen.getAllByRole('link', { name: /^QR code/ });
+    expect(results.length).toBeGreaterThan(1);
+    const firstToolPath = results[0].getAttribute('href')?.replace('/dev-tools', '');
+
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('heading', { name: firstToolPath })).toBeInTheDocument();
+    expect(search).not.toBeInTheDocument();
   });
 
   it('leaves shortcuts and typing in another input alone', async () => {

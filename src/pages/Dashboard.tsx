@@ -1,9 +1,10 @@
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { toolsByCategory } from '../tools/registry';
 
 export function Dashboard() {
+  const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const normalizedQuery = query.trim().toLowerCase();
@@ -45,6 +46,15 @@ export function Dashboard() {
             className="input-control"
             id="dashboard-tool-search"
             onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing || !normalizedQuery) return;
+
+              const firstTool = visibleCategories[0]?.categoryTools[0];
+              if (firstTool) {
+                event.preventDefault();
+                void navigate(firstTool.path);
+              }
+            }}
             placeholder="Type a tool name…"
             ref={searchRef}
             type="search"
