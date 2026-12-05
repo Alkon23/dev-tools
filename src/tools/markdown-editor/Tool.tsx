@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Check, Clipboard, Download, Eraser, Upload } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -21,9 +21,11 @@ export default function MarkdownEditorTool() {
   const [fileName, setFileName] = useState('untitled');
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
   const frontmatter = useMemo(() => extractFrontmatter(source), [source]);
   const previewSource = frontmatter?.body ?? source;
   const importSequence = useRef(0);
+  const fileDragDepth = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const pendingSelection = useRef<{ text: string; start: number; end: number; direction: 'forward' | 'backward' | 'none'; scrollTop: number; scrollLeft: number } | null>(null);
@@ -64,11 +66,15 @@ export default function MarkdownEditorTool() {
     if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
   }, []);
 
-  async function importFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
+  async function importFiles(files: FileList | null) {
+    if (!files?.length) return;
     const sequence = ++importSequence.current;
+    if (files.length > 1) {
+      setError('Import one Markdown file at a time.');
+      return;
+    }
+
+    const file = files[0];
     if (!/\.(md|markdown)$/i.test(file.name)) {
       setError('Choose a .md or .markdown file.');
       return;
@@ -85,6 +91,39 @@ export default function MarkdownEditorTool() {
     }
   }
 
+  function handleFileSelection(event: ChangeEvent<HTMLInputElement>) {
+    void importFiles(event.currentTarget.files);
+    event.currentTarget.value = '';
+  }
+
+  function handleDragEnter(event: DragEvent<HTMLElement>) {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    ++fileDragDepth.current;
+    setIsDraggingFile(true);
+  }
+
+  function handleDragLeave() {
+    if (fileDragDepth.current > 0 && --fileDragDepth.current === 0) {
+      setIsDraggingFile(false);
+    }
+  }
+
+  function handleDragOver(event: DragEvent<HTMLElement>) {
+    if (event.dataTransfer.types.includes('Files')) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+    }
+  }
+
+  function handleDrop(event: DragEvent<HTMLElement>) {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    fileDragDepth.current = 0;
+    setIsDraggingFile(false);
+    void importFiles(event.dataTransfer.files);
+  }
+
   async function copyMarkdown() {
     try {
       await navigator.clipboard.writeText(source);
@@ -97,7 +136,14 @@ export default function MarkdownEditorTool() {
   }
 
   return (
-    <section className="mx-auto w-full max-w-[1500px]" aria-label="Markdown editor">
+    <section
+      aria-label="Markdown editor"
+      className={`mx-auto w-full max-w-[1500px] rounded-xl ${isDraggingFile ? 'ring-2 ring-accent' : ''}`}
+      onDragEnter={handleDragEnter}
+      onDragLeave={handleDragLeave}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
+    >
       <div className="mb-[18px] flex flex-wrap items-end justify-between gap-4 rounded-xl border border-line bg-surface px-5 py-4 max-[760px]:flex-col max-[760px]:items-stretch">
         <div className="field-group min-w-0 flex-1 max-w-[320px] text-xs font-semibold text-[#45504c] max-[760px]:max-w-none">
           <label htmlFor="markdown-filename">File name</label>
@@ -106,10 +152,13 @@ export default function MarkdownEditorTool() {
             <span className="font-mono text-xs text-muted">.md</span>
           </span>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button className="button button-secondary max-[760px]:flex-1" onClick={() => fileInput.current?.click()} type="button"><Upload size={16} aria-hidden="true" /> Import file</button>
-          <input accept=".md,.markdown,text/markdown" aria-label="Import Markdown file" className="hidden" onChange={importFile} ref={fileInput} tabIndex={-1} type="file" />
-          <a className="button button-primary max-[760px]:flex-1" download={downloadName(fileName)} href={downloadUrl}><Download size={16} aria-hidden="true" /> Download</a>
+        <div className="flex flex-col gap-2">
+          <span className="text-xs text-muted">Drop a .md or .markdown file anywhere in the editor.</span>
+          <div className="flex flex-wrap gap-2">
+            <button className="button button-secondary max-[760px]:flex-1" onClick={() => fileInput.current?.click()} type="button"><Upload size={16} aria-hidden="true" /> Import file</button>
+            <input accept=".md,.markdown,text/markdown" aria-label="Import Markdown file" className="hidden" onChange={handleFileSelection} ref={fileInput} tabIndex={-1} type="file" />
+            <a className="button button-primary max-[760px]:flex-1" download={downloadName(fileName)} href={downloadUrl}><Download size={16} aria-hidden="true" /> Download</a>
+          </div>
         </div>
       </div>
       {error && <p className="mb-4 rounded-[7px] border border-[#edc6c1] bg-[#fff1ef] px-3 py-2.5 text-xs text-[#9a382f]" role="alert">{error}</p>}

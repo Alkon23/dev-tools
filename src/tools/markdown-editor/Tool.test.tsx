@@ -223,6 +223,57 @@ describe('MarkdownEditorTool', () => {
     expect((editor as HTMLTextAreaElement).value).toContain('Hello, Markdown!');
   });
 
+  it('accepts a Markdown file dropped on the preview in viewer-only mode', async () => {
+    const user = userEvent.setup();
+    render(<MarkdownEditorTool />);
+    await user.click(screen.getByRole('button', { name: 'Viewer only' }));
+    const tool = screen.getByRole('region', { name: 'Markdown editor' });
+    const preview = screen.getByRole('region', { name: 'Markdown preview' });
+    const file = new File(['# Dropped'], 'notes.MARKDOWN');
+    file.text = vi.fn().mockResolvedValue('# Dropped');
+    const dataTransfer = { types: ['Files'], files: [file] };
+
+    fireEvent.dragEnter(tool, { dataTransfer });
+    expect(tool).toHaveClass('ring-accent');
+    fireEvent.dragEnter(preview, { dataTransfer });
+    fireEvent.dragLeave(tool, { dataTransfer });
+    expect(tool).toHaveClass('ring-accent');
+    fireEvent.dragLeave(preview, { dataTransfer });
+    expect(tool).not.toHaveClass('ring-accent');
+
+    fireEvent.dragEnter(preview, { dataTransfer });
+    expect(fireEvent.dragOver(preview, { dataTransfer })).toBe(false);
+    expect(fireEvent.drop(preview, { dataTransfer })).toBe(false);
+    expect(tool).not.toHaveClass('ring-accent');
+    expect(await within(preview).findByRole('heading', { name: 'Dropped' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'File name' })).toHaveValue('notes');
+    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'notes.md');
+  });
+
+  it('keeps the draft when a drop contains multiple files or a file that cannot be imported', async () => {
+    render(<MarkdownEditorTool />);
+    const editor = screen.getByRole('textbox', { name: 'Markdown source' });
+    fireEvent.change(editor, { target: { value: '# My draft' } });
+
+    const unreadable = new File([], 'broken.md');
+    unreadable.text = vi.fn().mockRejectedValue(new Error('Read failed'));
+    const unsupported = new File([], 'notes.txt');
+    fireEvent.drop(editor, { dataTransfer: { types: ['Files'], files: [unreadable, unsupported] } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Import one Markdown file at a time.');
+    expect(unreadable.text).not.toHaveBeenCalled();
+
+    fireEvent.drop(editor, { dataTransfer: { types: ['Files'], files: [unsupported] } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose a .md or .markdown file.');
+    fireEvent.drop(editor, { dataTransfer: { types: ['Files'], files: [unreadable] } });
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Could not read the selected file.'));
+    expect(editor).toHaveValue('# My draft');
+    expect(screen.getByRole('textbox', { name: 'File name' })).toHaveValue('untitled');
+
+    const textDrag = { types: ['text/plain'], files: [] };
+    expect(fireEvent.dragOver(editor, { dataTransfer: textDrag })).toBe(true);
+    expect(fireEvent.drop(editor, { dataTransfer: textDrag })).toBe(true);
+  });
+
   it('aligns tables only on blur, restores selection, and offers a collapsed cheatsheet', async () => {
     const user = userEvent.setup();
     render(<MarkdownEditorTool />);
