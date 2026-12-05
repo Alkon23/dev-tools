@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TextDiffTool from './Tool';
 
@@ -22,6 +22,7 @@ const monacoMock = vi.hoisted(() => {
       models.push(model);
       return model;
     }),
+    defineTheme: vi.fn(),
     editor,
     originalEditor,
     wrappingObserver,
@@ -34,6 +35,7 @@ vi.mock('monaco-editor/editor/editor.api.js', () => ({
   editor: {
     createDiffEditor: monacoMock.createDiffEditor,
     createModel: monacoMock.createModel,
+    defineTheme: monacoMock.defineTheme,
     setTheme: monacoMock.setTheme,
   },
 }));
@@ -76,6 +78,34 @@ describe('TextDiffTool', () => {
       scrollbar: { horizontal: 'hidden' },
       wordWrap: 'on',
     }));
+  });
+
+  it('switches between the default light theme and the design system dark theme', async () => {
+    const root = document.documentElement;
+    const previousTheme = root.getAttribute('data-theme');
+    root.dataset.theme = 'light';
+    const view = render(<TextDiffTool />);
+
+    try {
+      expect(monacoMock.setTheme).toHaveBeenLastCalledWith('vs');
+      expect(monacoMock.defineTheme).toHaveBeenCalledWith('text-diff-dark', expect.objectContaining({
+        base: 'vs-dark',
+        colors: expect.objectContaining({
+          'editor.background': '#2e2f27',
+          'editorLineNumber.foreground': '#adadaa',
+        }),
+      }));
+
+      root.dataset.theme = 'dark';
+      await waitFor(() => expect(monacoMock.setTheme).toHaveBeenLastCalledWith('text-diff-dark'));
+
+      root.dataset.theme = 'light';
+      await waitFor(() => expect(monacoMock.setTheme).toHaveBeenLastCalledWith('vs'));
+    } finally {
+      view.unmount();
+      if (previousTheme === null) root.removeAttribute('data-theme');
+      else root.setAttribute('data-theme', previousTheme);
+    }
   });
 
   it('keeps the original responsive editor height', () => {

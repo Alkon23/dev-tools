@@ -16,7 +16,7 @@ export default function WebSandboxTool() {
     if (root.dataset.theme !== 'dark') return createInitialSources();
     const style = getComputedStyle(root);
     return createInitialSources({
-      background: style.getPropertyValue('--color-canvas').trim() || '#171c19',
+      background: style.getPropertyValue('--color-canvas').trim() || '#191b17',
       text: style.getPropertyValue('--color-ink').trim() || '#f0ede6',
     });
   });

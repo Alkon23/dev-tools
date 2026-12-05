@@ -2,6 +2,9 @@ import { useEffect, useRef } from 'react';
 import * as monaco from 'monaco-editor/editor/editor.api.js';
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import 'monaco-editor/features/codicon/register.js';
+import { monacoDarkColors } from '../../components/monacoDarkColors';
+
+const DARK_THEME_ID = 'text-diff-dark';
 
 (globalThis as typeof globalThis & { MonacoEnvironment: { getWorker: () => Worker } }).MonacoEnvironment = {
   getWorker: () => new EditorWorker(),
@@ -17,7 +20,13 @@ export default function TextDiffTool() {
 
     const originalModel = monaco.editor.createModel('original text', 'plaintext');
     const modifiedModel = monaco.editor.createModel('modified text', 'plaintext');
-    const syncTheme = () => monaco.editor.setTheme(document.documentElement.dataset.theme === 'dark' ? 'vs-dark' : 'vs');
+    monaco.editor.defineTheme(DARK_THEME_ID, {
+      base: 'vs-dark',
+      inherit: true,
+      rules: [],
+      colors: monacoDarkColors,
+    });
+    const syncTheme = () => monaco.editor.setTheme(document.documentElement.dataset.theme === 'dark' ? DARK_THEME_ID : 'vs');
     syncTheme();
     const themeObserver = new MutationObserver(syncTheme);
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });

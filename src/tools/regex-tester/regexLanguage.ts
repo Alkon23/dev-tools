@@ -1,4 +1,5 @@
 import * as monaco from 'monaco-editor/editor/editor.api.js';
+import { monacoDarkColors } from '../../components/monacoDarkColors';
 
 export const REGEX_LANGUAGE_ID = 'javascript-regexp';
 export const REGEX_THEME_ID = 'regex-tester-light';
@@ -58,7 +59,7 @@ export function registerRegexLanguage(): void {
     base: 'vs-dark',
     inherit: true,
     rules: [
-      { token: 'regexp.literal', foreground: 'E4EBE5' },
+      { token: 'regexp.literal', foreground: 'F0EDE6' },
       { token: 'regexp.escape', foreground: '70D8C7', fontStyle: 'bold' },
       { token: 'regexp.character-class', foreground: 'F0BC70', fontStyle: 'bold' },
       { token: 'regexp.range', foreground: 'F58C83', fontStyle: 'bold' },
@@ -68,12 +69,10 @@ export function registerRegexLanguage(): void {
       { token: 'regexp.alternation', foreground: 'F58C83', fontStyle: 'bold' },
     ],
     colors: {
-      'editor.background': '#292F2B',
-      'editor.foreground': '#F0EDE6',
+      ...monacoDarkColors,
       'editorCursor.foreground': '#F0C857',
       'editor.selectionBackground': '#80662688',
       'editor.inactiveSelectionBackground': '#67583466',
-      'editorLineNumber.foreground': '#AAB1AB',
     },
   });
 }
