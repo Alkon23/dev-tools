@@ -1,30 +1,52 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TextDiffTool from './Tool';
 
 const monacoMock = vi.hoisted(() => {
   const wrappingObserver = { dispose: vi.fn() };
+  function createPane(label: string) {
+    const node = document.createElement('div');
+    node.setAttribute('role', 'textbox');
+    node.setAttribute('aria-label', label);
+    return {
+      getDomNode: () => node,
+      executeEdits: vi.fn(),
+      pushUndoStop: vi.fn(),
+    };
+  }
   const originalEditor = {
+    ...createPane('Original text'),
     onDidLayoutChange: vi.fn<(listener: (layout: { contentWidth: number }) => void) => typeof wrappingObserver>(() => wrappingObserver),
     updateOptions: vi.fn(),
   };
+  const modifiedEditor = createPane('Modified text');
   const editor = {
     dispose: vi.fn(),
     getOriginalEditor: vi.fn(() => originalEditor),
+    getModifiedEditor: vi.fn(() => modifiedEditor),
     setModel: vi.fn(),
   };
   const models: Array<{ dispose: ReturnType<typeof vi.fn>; value: string }> = [];
 
   return {
-    createDiffEditor: vi.fn(() => editor),
+    createDiffEditor: vi.fn((container: HTMLElement) => {
+      container.append(originalEditor.getDomNode(), modifiedEditor.getDomNode());
+      return editor;
+    }),
     createModel: vi.fn((value: string) => {
-      const model = { dispose: vi.fn(), value };
+      const model = {
+        dispose: vi.fn(),
+        getFullModelRange: () => ({ startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: value.length + 1 }),
+        getVersionId: () => 1,
+        value,
+      };
       models.push(model);
       return model;
     }),
     defineTheme: vi.fn(),
     editor,
     originalEditor,
+    modifiedEditor,
     wrappingObserver,
     setTheme: vi.fn(),
     models,
@@ -78,6 +100,39 @@ describe('TextDiffTool', () => {
       scrollbar: { horizontal: 'hidden' },
       wordWrap: 'on',
     }));
+  });
+
+  it.each([
+    ['Original text', 'originalEditor', 'modifiedEditor', 0, 'first line\nsecond line'],
+    ['Modified text', 'modifiedEditor', 'originalEditor', 1, ''],
+  ] as const)('replaces only the %s pane with the dropped file', async (label, target, other, index, text) => {
+    render(<TextDiffTool />);
+    const pane = screen.getByRole('textbox', { name: label });
+    const transfer = { types: ['Files'], files: [{ text: async () => text }], dropEffect: 'none' };
+
+    expect(fireEvent.dragOver(pane, { dataTransfer: transfer })).toBe(false);
+    expect(transfer.dropEffect).toBe('copy');
+    expect(fireEvent.drop(pane, { dataTransfer: transfer })).toBe(false);
+    await waitFor(() => expect(monacoMock[target].executeEdits).toHaveBeenCalledWith(
+      'file-drop',
+      [{ range: monacoMock.createModel.mock.results[index].value.getFullModelRange(), text }],
+    ));
+    expect(monacoMock[other].executeEdits).not.toHaveBeenCalled();
+  });
+
+  it('leaves ordinary text drops alone and reports file import errors without replacing text', async () => {
+    render(<TextDiffTool />);
+    const pane = screen.getByRole('textbox', { name: 'Original text' });
+    const unreadable = { text: vi.fn().mockRejectedValue(new Error('Unreadable file')) };
+
+    expect(fireEvent.drop(pane, { dataTransfer: { types: ['text/plain'] } })).toBe(true);
+    fireEvent.drop(pane, { dataTransfer: { types: ['Files'], files: [unreadable, unreadable] } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Drop one text file at a time.');
+    expect(unreadable.text).not.toHaveBeenCalled();
+
+    fireEvent.drop(pane, { dataTransfer: { types: ['Files'], files: [unreadable] } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not read the dropped file.');
+    expect(monacoMock.originalEditor.executeEdits).not.toHaveBeenCalled();
   });
 
   it('switches between the default light theme and the design system dark theme', async () => {
